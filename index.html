@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1530">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Kart Chan Block Blast</title>
+<meta name="claude:search" content="A block puzzle game where you drag pieces onto an 8x8 board and clear full rows and columns for combo points. Every block is decorated with a hand-drawn watercolor chibi sticker on bright candy colors over a dark purple background. Similar to Block Blast, Block Puzzle and 1010 style games.">
+<link rel="icon" href="chibi.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --bg1:#2a1f4a; --bg2:#14102a; --ink:#fff; --soft:#b9b0e0; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:radial-gradient(120% 80% at 50% 0%, var(--bg1), var(--bg2)); color:var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; position:fixed; width:100%; }
+  #wrap { position:fixed; inset:0; height:100dvh; display:flex; flex-direction:column; align-items:center; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { width:100%; max-width:520px; display:flex; justify-content:space-between; align-items:center; padding:14px 18px 4px; }
+  .best { display:flex; align-items:center; gap:6px; font-size:15px; color:#ffd36b; font-weight:700; }
+  .best img { width:26px; height:26px; }
+  #score { font-size:46px; font-weight:800; text-align:center; letter-spacing:1px; text-shadow:0 3px 0 rgba(0,0,0,.25); line-height:1; margin:2px 0 6px; }
+  button.icon { background:rgba(255,255,255,.1); border:0; color:#fff; width:38px; height:38px; border-radius:12px; font-size:18px; cursor:pointer; }
+  canvas { display:block; touch-action:none; }
+  #over { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(10,6,24,.72); backdrop-filter:blur(4px); z-index:5; }
+  #over.show { display:flex; }
+  .card { background:linear-gradient(#3a2d66,#251c45); border-radius:24px; padding:26px 30px; text-align:center; width:min(86vw,340px); box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  .card img { width:120px; animation:wob 1.6s ease-in-out infinite; }
+  .card h2 { margin:8px 0 2px; font-size:26px; }
+  .card .big { font-size:48px; font-weight:800; margin:4px 0; }
+  .card p { color:var(--soft); margin:4px 0 18px; }
+  .card button { background:linear-gradient(#7ee08a,#3fb85a); color:#fff; border:0; font:inherit; font-weight:800; font-size:20px; padding:12px 36px; border-radius:16px; box-shadow:0 5px 0 #2a8a40; cursor:pointer; }
+  @keyframes wob { 0%,100%{transform:rotate(-6deg)} 50%{transform:rotate(6deg) translateY(-6px)} }
+  #toast { position:fixed; left:50%; top:38%; transform:translate(-50%,-50%) scale(.6); font-size:40px; font-weight:900; pointer-events:none; opacity:0;
+    color:#fff; text-shadow:0 0 18px #ff8fd0, 0 4px 0 #b8418a; transition:none; z-index:4; white-space:nowrap; }
+  #toast.go { animation:pop 1.1s ease-out forwards; }
+  @keyframes pop { 0%{opacity:0;transform:translate(-50%,-50%) scale(.5)} 20%{opacity:1;transform:translate(-50%,-50%) scale(1.15)} 70%{opacity:1;transform:translate(-50%,-60%) scale(1)} 100%{opacity:0;transform:translate(-50%,-80%) scale(1)} }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header id="hdr">
+    <div class="best"><img src="chibi.png" alt=""><span id="best">0</span></div>
+    <button class="icon" id="restartBtn" aria-label="Restart">↻</button>
+  </header>
+  <div id="score">0</div>
+  <canvas id="c"></canvas>
+</div>
+<div id="toast"></div>
+<div id="over"><div class="card">
+  <img src="chibi.png" alt="">
+  <h2 id="overTitle">No more moves!</h2>
+  <div class="big" id="finalScore">0</div>
+  <p id="overSub">Best: 0</p>
+  <button id="againBtn">Play again</button>
+</div></div>
+
+<script>
+(() => {
+const N = 8;
+const COLORS = ['#ff6b8b','#ffb347','#ffe066','#7ee08a','#5ec8f0','#8f8cff','#d58cff','#4fd1c5'];
+const SHAPES = [
+  [[0,0]],
+  [[0,0],[1,0]], [[0,0],[0,1]],
+  [[0,0],[1,0],[2,0]], [[0,0],[0,1],[0,2]],
+  [[0,0],[1,0],[2,0],[3,0]], [[0,0],[0,1],[0,2],[0,3]],
+  [[0,0],[1,0],[2,0],[3,0],[4,0]], [[0,0],[0,1],[0,2],[0,3],[0,4]],
+  [[0,0],[1,0],[0,1],[1,1]],
+  [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]],
+  [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]], [[0,0],[1,0],[0,1],[1,1],[0,2],[1,2]],
+  [[0,0],[0,1],[1,1]], [[1,0],[0,1],[1,1]], [[0,0],[1,0],[0,1]], [[0,0],[1,0],[1,1]],
+  [[0,0],[0,1],[0,2],[1,2]], [[1,0],[1,1],[1,2],[0,2]], [[0,0],[1,0],[1,1],[1,2]], [[0,0],[1,0],[0,1],[0,2]],
+  [[0,0],[1,0],[2,0],[0,1]], [[0,0],[1,0],[2,0],[2,1]], [[0,0],[0,1],[1,1],[2,1]], [[2,0],[0,1],[1,1],[2,1]],
+  [[0,0],[1,0],[2,0],[1,1]], [[1,0],[0,1],[1,1],[2,1]], [[0,0],[0,1],[1,1],[0,2]], [[1,0],[0,1],[1,1],[1,2]],
+  [[0,0],[1,0],[1,1],[2,1]], [[1,0],[2,0],[0,1],[1,1]], [[0,0],[0,1],[1,1],[1,2]], [[1,0],[0,1],[1,1],[0,2]],
+  [[0,0],[0,1],[0,2],[1,2],[2,2]], [[0,0],[1,0],[2,0],[0,1],[0,2]],
+];
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const toast = document.getElementById('toast');
+
+const chibi = new Image();
+chibi.src = 'chibi.png';
+
+let store = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+              set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
+
+let board, tray, score, shownScore, best = +(store.get('chibiBest')||0), combo, effects, drag, W, H, cell, bx, by, trayY, dpr, sprites = {};
+bestEl.textContent = best;
+
+function makeSprite(color, size) {
+  const c = document.createElement('canvas');
+  const s = Math.round(size * dpr);
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  const r = s * 0.18, p = s * 0.04;
+  // body
+  g.fillStyle = color;
+  rr(g, p, p, s-2*p, s-2*p, r); g.fill();
+  // bevel
+  const grad = g.createLinearGradient(0, 0, 0, s);
+  grad.addColorStop(0, 'rgba(255,255,255,.45)');
+  grad.addColorStop(.5, 'rgba(255,255,255,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,.22)');
+  g.fillStyle = grad; rr(g, p, p, s-2*p, s-2*p, r); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = s*0.03; rr(g, p, p, s-2*p, s-2*p, r); g.stroke();
+  // chibi overlay
+  if (chibi.complete && chibi.naturalWidth) {
+    const m = s * 0.06;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = s*0.05; g.shadowOffsetY = s*0.02;
+    g.drawImage(chibi, m, m, s-2*m, s-2*m); g.restore();
+  }
+  return c;
+}
+function rr(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function sprite(color, size) {
+  const k = color + '|' + Math.round(size);
+  return sprites[k] || (sprites[k] = makeSprite(color, size));
+}
+
+function viewH(){ const v = window.visualViewport; return Math.round((v && v.height) || window.innerHeight || document.documentElement.clientHeight || 640); }
+function layout() {
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const wrapTop = canvas.getBoundingClientRect().top || 110;
+  W = Math.min(window.innerWidth || document.documentElement.clientWidth || 360, 520);
+  H = Math.max(viewH() - wrapTop, 360);
+  // board (8 cells) + gap + tray (~3.4 cells) must fit in H
+  cell = Math.floor(Math.min((W - 24) / N, (H - 16) / (N + 4.2)));
+  bx = Math.round((W - cell*N) / 2);
+  by = Math.max(6, Math.round((H - cell*(N + 4.2)) * 0.35));
+  trayY = by + cell*N + cell*0.5;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  sprites = {};
+  layoutTray();
+}
+function traySlotW() { return W / 3; }
+function trayScale() { return W < 600 ? 0.6 : 0.5; }
+function layoutTray() {
+  if (!tray) return;
+  tray.forEach((p, i) => {
+    if (!p) return;
+    const s = cell * trayScale();
+    p.cx = traySlotW() * i + traySlotW()/2;
+    p.cy = Math.min((trayY + H) / 2, trayY + cell * 2.1);
+    p.ts = s;
+  });
+}
+
+function dims(shape){ let w=0,h=0; shape.forEach(([x,y])=>{ w=Math.max(w,x+1); h=Math.max(h,y+1); }); return [w,h]; }
+function canPlace(shape, gx, gy){
+  return shape.every(([x,y]) => { const X=gx+x, Y=gy+y; return X>=0&&Y>=0&&X<N&&Y<N&&!board[Y][X]; });
+}
+function fitsAnywhere(shape){
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++) if (canPlace(shape,x,y)) return true;
+  return false;
+}
+function randPiece(){
+  return { shape: SHAPES[Math.floor(Math.random()*SHAPES.length)], color: COLORS[Math.floor(Math.random()*COLORS.length)] };
+}
+function newTray(){
+  // try to give at least one piece that fits
+  for (let tries=0; tries<30; tries++){
+    tray = [randPiece(), randPiece(), randPiece()];
+    if (tray.some(p => fitsAnywhere(p.shape))) break;
+  }
+  layoutTray();
+}
+
+function reset(){
+  board = Array.from({length:N}, () => Array(N).fill(null));
+  score = 0; shownScore = 0; combo = 0; effects = []; drag = null;
+  newTray();
+  document.getElementById('over').classList.remove('show');
+  scoreEl.textContent = '0';
+}
+
+function place(p, gx, gy){
+  p.shape.forEach(([x,y]) => board[gy+y][gx+x] = p.color);
+  let gained = p.shape.length;
+  const rows = [], cols = [];
+  for (let i=0;i<N;i++){
+    if (board[i].every(Boolean)) rows.push(i);
+    if (board.every(r => r[i])) cols.push(i);
+  }
+  const lines = rows.length + cols.length;
+  if (lines){
+    combo++;
+    const cleared = new Set();
+    rows.forEach(r => { for (let x=0;x<N;x++) cleared.add(r*N+x); });
+    cols.forEach(c => { for (let y=0;y<N;y++) cleared.add(y*N+c); });
+    cleared.forEach(k => {
+      const x = k%N, y = Math.floor(k/N);
+      effects.push({ type:'pop', x, y, color:board[y][x], t:0, delay: (Math.abs(x-gx)+Math.abs(y-gy))*0.025 });
+      for (let i=0;i<3;i++) effects.push({ type:'spark', px:bx+(x+.5)*cell, py:by+(y+.5)*cell,
+        vx:(Math.random()-.5)*6, vy:-Math.random()*6-1, t:0, color:board[y][x] });
+      board[y][x] = null;
+    });
+    gained += 10 * lines * lines * combo;
+    const msgs = ['Nice!','Great!','Amazing!','Cutie combo!','Unstoppable!'];
+    showToast(lines >= 2 ? msgs[Math.min(lines,4)] : (combo > 1 ? 'Combo x'+combo : msgs[0]));
+    buzz(lines>1 ? [20,40,20] : 15);
+    if (board.every(r => r.every(c => !c))) { gained += 300; showToast('All clear! 💖'); }
+  } else {
+    combo = 0;
+  }
+  score += gained;
+  if (score > best){ best = score; store.set('chibiBest', best); bestEl.textContent = best; }
+}
+
+function showToast(t){ toast.textContent = t; toast.classList.remove('go'); void toast.offsetWidth; toast.classList.add('go'); }
+function buzz(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
+
+function checkGameOver(){
+  const left = tray.filter(Boolean);
+  if (!left.length) return;
+  if (!left.some(p => fitsAnywhere(p.shape))){
+    setTimeout(() => {
+      document.getElementById('finalScore').textContent = score;
+      document.getElementById('overSub').textContent = 'Best: ' + best;
+      document.getElementById('overTitle').textContent = score >= best && score > 0 ? 'New best! 🎉' : 'No more moves!';
+      document.getElementById('over').classList.add('show');
+    }, 600);
+  }
+}
+
+// --- input ---
+function pos(e){ const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+const LIFT = () => (drag && drag.touch) ? cell * 1.9 : cell * 0.3;
+function dragGrid(){
+  const [w,h] = dims(drag.p.shape);
+  const left = drag.x - w*cell/2, top = drag.y - LIFT() - h*cell/2;
+  return [Math.round((left - bx)/cell), Math.round((top - by)/cell)];
+}
+canvas.addEventListener('pointerdown', e => {
+  const [x,y] = pos(e);
+  if (y < by + cell*N) return;
+  e.preventDefault();
+  const i = Math.max(0, Math.min(2, Math.floor(x / traySlotW())));
+  if (!tray[i]) return;
+  drag = { i, p: tray[i], x, y, touch: e.pointerType !== 'mouse' };
+  try { canvas.setPointerCapture(e.pointerId); } catch(_){}
+  buzz(5);
+});
+canvas.addEventListener('pointermove', e => { if (drag){ e.preventDefault(); [drag.x, drag.y] = pos(e); } });
+['touchstart','touchmove','gesturestart','dblclick','contextmenu'].forEach(t => document.addEventListener(t, e => { if (!e.target.closest || !e.target.closest('button')) e.preventDefault(); }, { passive:false }));
+function endDrag(){
+  if (!drag) return;
+  const [gx, gy] = dragGrid();
+  if (canPlace(drag.p.shape, gx, gy)){
+    place(drag.p, gx, gy);
+    tray[drag.i] = null;
+    if (tray.every(p => !p)) newTray();
+    drag = null;
+    checkGameOver();
+  } else drag = null;
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', () => drag = null);
+canvas.addEventListener('lostpointercapture', () => { if (drag) endDrag(); });
+
+// --- render ---
+function drawPiece(p, cx, cy, size, alpha){
+  const [w,h] = dims(p.shape);
+  const ox = cx - w*size/2, oy = cy - h*size/2;
+  ctx.globalAlpha = alpha ?? 1;
+  const spr = sprite(p.color, size);
+  p.shape.forEach(([x,y]) => ctx.drawImage(spr, ox + x*size, oy + y*size, size, size));
+  ctx.globalAlpha = 1;
+}
+
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now - last)/1000); last = now;
+  ctx.clearRect(0,0,W,H);
+
+  // board bg
+  ctx.fillStyle = 'rgba(0,0,0,.28)';
+  rr(ctx, bx-6, by-6, cell*N+12, cell*N+12, 16); ctx.fill();
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){
+    ctx.fillStyle = 'rgba(255,255,255,.06)';
+    rr(ctx, bx+x*cell+2, by+y*cell+2, cell-4, cell-4, cell*0.16); ctx.fill();
+  }
+
+  // preview / line highlights
+  let ghost = null, hiRows = [], hiCols = [];
+  if (drag){
+    const [gx,gy] = dragGrid();
+    if (canPlace(drag.p.shape, gx, gy)){
+      ghost = [gx,gy];
+      const tmp = board.map(r => r.slice());
+      drag.p.shape.forEach(([x,y]) => tmp[gy+y][gx+x] = drag.p.color);
+      for (let i=0;i<N;i++){ if (tmp[i].every(Boolean)) hiRows.push(i); if (tmp.every(r=>r[i])) hiCols.push(i); }
+    }
+  }
+
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){
+    const c = board[y][x];
+    if (!c) continue;
+    const hi = hiRows.includes(y) || hiCols.includes(x);
+    ctx.drawImage(sprite(hi ? drag.p.color : c, cell), bx+x*cell, by+y*cell, cell, cell);
+  }
+  if (ghost){
+    drag.p.shape.forEach(([x,y]) => {
+      ctx.globalAlpha = 0.4;
+      ctx.drawImage(sprite(drag.p.color, cell), bx+(ghost[0]+x)*cell, by+(ghost[1]+y)*cell, cell, cell);
+      ctx.globalAlpha = 1;
+    });
+    if (hiRows.length || hiCols.length){
+      ctx.fillStyle = 'rgba(255,255,255,'+(0.12+0.08*Math.sin(now/120))+')';
+      hiRows.forEach(r => ctx.fillRect(bx, by+r*cell, cell*N, cell));
+      hiCols.forEach(c => ctx.fillRect(bx+c*cell, by, cell, cell*N));
+    }
+  }
+
+  // effects
+  effects = effects.filter(f => {
+    if (f.type === 'pop'){
+      if (f.delay > 0){ f.delay -= dt; ctx.drawImage(sprite(f.color, cell), bx+f.x*cell, by+f.y*cell, cell, cell); return true; }
+      f.t += dt * 3;
+      const s = cell * (1 + f.t*0.6), a = 1 - f.t;
+      if (a <= 0) return false;
+      ctx.globalAlpha = a;
+      ctx.drawImage(sprite(f.color, cell), bx+(f.x+.5)*cell - s/2, by+(f.y+.5)*cell - s/2 - f.t*cell*0.4, s, s);
+      ctx.globalAlpha = 1;
+      return true;
+    } else {
+      f.t += dt; f.vy += 18*dt; f.px += f.vx; f.py += f.vy;
+      const a = 1 - f.t/0.8; if (a <= 0) return false;
+      ctx.globalAlpha = a; ctx.fillStyle = f.color;
+      ctx.beginPath(); ctx.arc(f.px, f.py, cell*0.09, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+      return true;
+    }
+  });
+
+  // tray
+  tray.forEach((p, i) => {
+    if (!p || (drag && drag.i === i)) return;
+    const playable = fitsAnywhere(p.shape);
+    drawPiece(p, p.cx, p.cy, p.ts, playable ? 1 : 0.35);
+  });
+  if (drag){
+    const [w,h] = dims(drag.p.shape);
+    drawPiece(drag.p, drag.x, drag.y - LIFT(), cell*0.96);
+  }
+
+  // score tick-up
+  if (shownScore < score){ shownScore = Math.min(score, shownScore + Math.max(1, Math.ceil((score-shownScore)*0.15))); scoreEl.textContent = shownScore; }
+
+  requestAnimationFrame(frame);
+}
+
+let armed=0; const rb=document.getElementById('restartBtn');
+document.getElementById('restartBtn').onclick = () => { if (score===0 || Date.now()-armed<2500){ armed=0; rb.textContent='↻'; reset(); } else { armed=Date.now(); rb.textContent='?'; showToast('Tap again to restart'); setTimeout(()=>{ if(armed && Date.now()-armed>=2500) rb.textContent='↻'; },2600); } };
+document.getElementById('againBtn').onclick = reset;
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 200));
+if (window.visualViewport) visualViewport.addEventListener('resize', layout);
+new ResizeObserver(() => layout()).observe(document.getElementById('wrap'));
+chibi.onload = () => { sprites = {}; };
+
+reset(); layout();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
